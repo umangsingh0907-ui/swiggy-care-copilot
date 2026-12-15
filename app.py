@@ -1,3 +1,4 @@
+from typing import Literal
 """Part F: FastAPI application serving refund-risk prediction, ticket triage, and care copilot agent."""
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,7 +21,7 @@ class OrderRiskRequest(BaseModel):
     city: str = Field(..., min_length=1)
     city_tier: str = Field(..., min_length=1)
     cuisine_category: str = Field(..., min_length=1)
-    membership_level: str = Field(..., min_length=1)
+    membership_level: Literal["Basic", "Silver", "Gold"]
     payment_mode: str = Field(..., min_length=1)
     weather: str = Field(..., min_length=1)
     items_count: int = Field(..., ge=1)
@@ -44,7 +45,7 @@ class TriageRequest(BaseModel):
 class AskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message: str = Field(..., min_length=1)
-    session_id: str = Field(default="default", min_length=1)
+    session_id: str = Field(..., min_length=1, pattern=r"\S")
 
 
 @app.get("/health")
@@ -63,6 +64,7 @@ def predict_risk_endpoint(payload: OrderRiskRequest):
         "order_id": payload.order_id,
         "risk_probability": round(prob, 6),
         "risk_threshold": RISK_THRESHOLD,
+        "flag": bool(prob >= RISK_THRESHOLD),
         "is_high_risk": bool(prob >= RISK_THRESHOLD),
     }
 

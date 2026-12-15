@@ -6,7 +6,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
 ## Real Request/Response Logs
-### POST /predict-risk (valid 1) (`200`, `121.16 ms`)
+### POST /predict-risk (valid 1) (`200`, `626.08 ms`)
 **Request:**
 ```json
 {
@@ -39,10 +39,11 @@ uvicorn app:app --host 127.0.0.1 --port 8000
   "order_id": "ORD001627",
   "risk_probability": 0.259663,
   "risk_threshold": 0.2,
+  "flag": true,
   "is_high_risk": true
 }
 ```
-### POST /predict-risk (valid 2) (`200`, `78.15 ms`)
+### POST /predict-risk (valid 2) (`200`, `45.60 ms`)
 **Request:**
 ```json
 {
@@ -75,10 +76,11 @@ uvicorn app:app --host 127.0.0.1 --port 8000
   "order_id": "ORD001259",
   "risk_probability": 0.035015,
   "risk_threshold": 0.2,
+  "flag": false,
   "is_high_risk": false
 }
 ```
-### POST /predict-risk (invalid) (`422`, `27.40 ms`)
+### POST /predict-risk (invalid) (`422`, `2.34 ms`)
 **Request:**
 ```json
 {
@@ -301,7 +303,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
   ]
 }
 ```
-### POST /triage (valid 1) (`200`, `16.82 ms`)
+### POST /triage (valid 1) (`200`, `17.59 ms`)
 **Request:**
 ```json
 {
@@ -315,7 +317,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
   "confidence": 0.587995
 }
 ```
-### POST /triage (valid 2) (`200`, `15.33 ms`)
+### POST /triage (valid 2) (`200`, `10.16 ms`)
 **Request:**
 ```json
 {
@@ -329,7 +331,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
   "confidence": 0.781585
 }
 ```
-### POST /triage (invalid) (`422`, `8.96 ms`)
+### POST /triage (invalid) (`422`, `4.23 ms`)
 **Request:**
 ```json
 {
@@ -355,7 +357,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
   ]
 }
 ```
-### POST /ask (valid 1) (`200`, `183.95 ms`)
+### POST /ask (valid 1) (`200`, `3733.46 ms`)
 **Request:**
 ```json
 {
@@ -387,7 +389,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
       }
     },
     {
-      "thought": "Message concerns delivery delay or compensation; check policy P01 compensation.",
+      "thought": "Check P01 compensation for the confirmed order.",
       "action": "check_delay_compensation",
       "action_input": {
         "order_id": "ORD000266"
@@ -415,7 +417,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
   ]
 }
 ```
-### POST /ask (valid 2) (`200`, `64.11 ms`)
+### POST /ask (valid 2) (`200`, `109.65 ms`)
 **Request:**
 ```json
 {
@@ -427,7 +429,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 ```json
 {
   "session_id": "demo1",
-  "answer": " [P02]",
+  "answer": "Approved refunds go back to the original payment method. Wallet refunds are instant, UPI refunds take 2 to 3 business days, and card refunds take 5 to 7 business days. Refund timelines start when the refund is approved, not when the order was placed. [P02]",
   "trace": [
     {
       "thought": "No order ID found (classified as refund_status, conf=0.34); search care policy handbook.",
@@ -453,7 +455,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
   ]
 }
 ```
-### POST /ask (invalid) (`422`, `9.87 ms`)
+### POST /ask (invalid) (`422`, `2.56 ms`)
 **Request:**
 ```json
 {
@@ -485,7 +487,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 ## Batch vs Real-Time Prediction Timing
 | Mode | Scope | Total Time (ms) | Per-Order Time (ms) |
 | --- | --- | --- | --- |
-| `predict_one` (real-time) | 100 orders (average) | 3371.97 | 33.7197 |
-| `predict_batch` (vectorized) | 4,000 orders (1 batch) | 47.51 | 0.0119 |
+| `predict_one` (real-time) | 100 orders (average) | 3655.56 | 36.5556 |
+| `predict_batch` (vectorized) | 4,000 orders (1 batch) | 65.00 | 0.0162 |
 
 - **Use-case split:** Use `predict_one` for live, interactive care workflows—such as scoring an order during an active `/ask` chat or when a customer opens a ticket—where sub-50 ms single-order latency is needed. Use `predict_batch` for scheduled, offline jobs—such as a nightly proactive sweep across all active/recent orders to flag high-refund-risk deliveries before customers complain—because vectorizing feature engineering and model inference across thousands of rows cuts per-order overhead dramatically.

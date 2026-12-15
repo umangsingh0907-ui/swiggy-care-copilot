@@ -75,9 +75,9 @@ class Memory:
             "dropped_older": len(view) < len(self.buffer),
         }
 
-    def recall(self, query: str, k: int = 2, exclude_last: bool = True) -> list[dict]:
+    def recall(self, query: str, k: int = 2, exclude_last: bool = False) -> list[dict]:
         """Return top-k most similar past user turns by cosine similarity."""
-        pool = self.vector_memory[:-1] if (exclude_last and len(self.vector_memory) > 1) else self.vector_memory
+        pool = self.vector_memory[:-1] if exclude_last else self.vector_memory
         if not pool:
             return []
         q_vec = get_embedder().encode([query], show_progress_bar=False)[0]

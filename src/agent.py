@@ -30,9 +30,7 @@ def _is_vector_recall(msg: str) -> bool:
 
 def _needs_delay_comp(msg: str, category: str) -> bool:
     low = msg.lower()
-    return category == "late_delivery" or any(
-        k in low for k in ["late", "delay", "compensation", "wait", "arrived", "reached", "get"]
-    )
+    return bool(re.search(r"\b(late|delayed?|delays?|lateness|compensation|compensate|waiting|not arrived|never reached)\b", low))
 
 
 def run_agent(message: str, session: Memory | None = None) -> dict:
@@ -111,7 +109,6 @@ def run_agent(message: str, session: Memory | None = None) -> dict:
             top = recalled[0]
             mem_text = (
                 f"In turn {top['turn']} (similarity {top['score']:.4f}), you asked: \"{top['text']}\". "
-                f"To change your registered mobile number, go to account settings and verify an OTP sent to your existing number."
             )
         else:
             mem_text = "No earlier matching turn found in vector memory."
@@ -145,41 +142,27 @@ def run_agent(message: str, session: Memory | None = None) -> dict:
             return {"answer": ans, "trace": trace, "session": session}
 
         chunks = []
-        if _needs_delay_comp(raw, category):
-            comp = check_delay_compensation(target_oid)
-            trace.append({
-                "thought": "Message concerns delivery delay or compensation; check policy P01 compensation.",
-                "action": "check_delay_compensation",
-                "action_input": {"order_id": target_oid},
-                "observation": comp,
-            })
-            risk = predict_refund_risk(target_oid)
-            trace.append({
-                "thought": "Check refund risk score for proactive care routing.",
-                "action": "predict_refund_risk",
-                "action_input": {"order_id": target_oid},
-                "observation": risk,
-            })
-            summary = (
-                f"Order {comp['order_id']} had a delay of {comp['delay_min']} minutes "
-                f"(promised {details['promised_eta_min']} min, actual {details['actual_delivery_min']} min). "
-                f"Under policy P01, the late-delivery compensation is INR {comp['compensation_inr']}. "
-                f"Refund risk probability is {risk['risk_probability']}."
-            )
-            chunks.append({"chunk_id": "P01", "text": summary})
-        else:
-            risk = predict_refund_risk(target_oid)
-            trace.append({
-                "thought": "Order ID provided without delay query; assess refund risk.",
-                "action": "predict_refund_risk",
-                "action_input": {"order_id": target_oid},
-                "observation": risk,
-            })
-            summary = (
-                f"Order {details['order_id']} ({details['city']}, {details['payment_mode']}, INR {details['order_value_inr']}) "
-                f"had a delay of {details['delay_min']} minutes and refund risk {risk['risk_probability']}."
-            )
-            chunks.append({"chunk_id": "ORDER", "text": summary})
+        comp = check_delay_compensation(target_oid)
+        trace.append({
+            "thought": "Check P01 compensation for the confirmed order.",
+            "action": "check_delay_compensation",
+            "action_input": {"order_id": target_oid},
+            "observation": comp,
+        })
+        risk = predict_refund_risk(target_oid)
+        trace.append({
+            "thought": "Check refund risk score for proactive care routing.",
+            "action": "predict_refund_risk",
+            "action_input": {"order_id": target_oid},
+            "observation": risk,
+        })
+        summary = (
+            f"Order {comp['order_id']} had a delay of {comp['delay_min']} minutes "
+            f"(promised {details['promised_eta_min']} min, actual {details['actual_delivery_min']} min). "
+            f"Under policy P01, the late-delivery compensation is INR {comp['compensation_inr']}. "
+            f"Refund risk probability is {risk['risk_probability']}."
+        )
+        chunks.append({"chunk_id": "P01", "text": summary})
 
         prompt = build_prompt(raw, chunks, history=hist_view)
         ans = mock_llm(prompt)
@@ -291,7 +274,17 @@ def run_part_e() -> dict:
         for t in out["trace"]:
             if t["action"] == "check_delay_compensation" and isinstance(t["observation"], dict):
                 comp_amt = f"INR {t['observation'].get('compensation_inr')}"
+        if num <= 5:
+            expected_delay, expected_amount = [(104,100),(58,50),(30,50),(29,0),(8,0)][num-1]
+            matched = comp_amt == f"INR {expected_amount}" and f"delay of {expected_delay} minutes" in out["answer"]
+        elif num == 6:
+            matched = actions == ["get_order_details"]
+        elif num == 7:
+            matched = not actions
+        else:
+            matched = actions == ["search_policy"] and out["answer"].endswith("[P02]")
         scen_rows.append({
+            "matches": matched,
             "#": num,
             "message": msg,
             "tools_called": ", ".join(actions) if actions else "none",

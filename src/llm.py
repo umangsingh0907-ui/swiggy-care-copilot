@@ -76,16 +76,12 @@ def mock_llm(prompt: str) -> str:
     if not context_raw or "INSUFFICIENT_CONTEXT" in context_raw:
         return "No policy found for this question."
 
-    # Parse chunks in Context
-    lines = [ln.strip() for ln in context_raw.splitlines() if ln.strip()]
-    first_line = lines[0]
-    tag_match = re.match(r"^\[([^\]]+)\]\s*(.*)$", first_line)
-    if tag_match:
-        tag = tag_match.group(1).strip()
-        body = tag_match.group(2).strip()
-    else:
-        tag = "P01"
-        body = first_line
+    # Keep all lines of the first chunk, stopping before the next source.
+    first = re.split(r"\n(?=\[[^\]\n]+\] )", context_raw, maxsplit=1)[0]
+    match = re.match(r"^\[([^\]]+)\]\s*(.*)$", first, re.DOTALL)
+    if not match:
+        return "No policy found for this question."
+    tag, body = match.groups()
 
     # Clean markdown heading prefix if present (e.g. "## P01 - Late Delivery Compensation")
     body = re.sub(r"^##\s*P\d{2}\s*-\s*[^\n]+\n*", "", body).strip()
