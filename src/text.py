@@ -211,31 +211,26 @@ def run_part_c() -> dict:
 
     # Error analysis (>=5 distinct test tickets)
     errors = []
-    seen_idx = set()
-    for local_i, (yt, yp1, yp2) in enumerate(zip(y_te, pred1, pred2)):
-        orig_i = int(idx_te[local_i])
-        if yp1 != yt and orig_i not in seen_idx:
+    seen = set()
+    ranked = [(macro_f1_2, "MiniLM+MLP", pred2), (macro_f1_1, "TF-IDF+LR", pred1)]
+    for _, classifier, predictions in sorted(ranked, reverse=True):
+        for idx, actual, predicted in zip(idx_te, y_te, predictions):
+            ticket = df.loc[idx, "ticket_text"]
+            if actual == predicted or ticket in seen:
+                continue
+            distractor = ticket.lower().partition(", also ")[2]
+            cue = " ".join(distractor.split()[:9]).rstrip(",.")
+            cause = (f'The second complaint ("{cue}…") suggests {predicted} and may outweigh the first complaint.'
+                     if cue else f'The wording overlaps with {predicted} despite the {actual} label.')
             errors.append({
-                "classifier": "TF-IDF+LR",
-                "ticket_text": df.loc[orig_i, "ticket_text"],
-                "true_category": yt,
-                "predicted_category": yp1,
-                "likely_cause": "Cross-category distractor clause or overlapping refund/delay vocabulary.",
+                "classifier": classifier, "ticket_text": ticket, "true_category": actual,
+                "predicted_category": predicted, "likely_cause": cause,
             })
-            seen_idx.add(orig_i)
-    for local_i, (yt, yp1, yp2) in enumerate(zip(y_te, pred1, pred2)):
-        if len(errors) >= 6:
+            seen.add(ticket)
+            if len(errors) == 6:
+                break
+        if len(errors) == 6:
             break
-        orig_i = int(idx_te[local_i])
-        if yp2 != yt and orig_i not in seen_idx:
-            errors.append({
-                "classifier": "MiniLM+MLP",
-                "ticket_text": df.loc[orig_i, "ticket_text"],
-                "true_category": yt,
-                "predicted_category": yp2,
-                "likely_cause": "Semantic overlap with secondary complaint clause in ticket text.",
-            })
-            seen_idx.add(orig_i)
 
     # Build docs/text_report.md
     sample_5 = df[["ticket_text", "cleaned"]].head(5)

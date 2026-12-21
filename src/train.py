@@ -102,7 +102,11 @@ def train_and_evaluate(seg_res: dict | None = None) -> dict:
     }
 
     base_rows = []
-    lr_cm = None
+    matrices = {}
+
+    def record_matrix(name, probabilities):
+        matrices[name] = confusion_matrix(y_test, probabilities >= 0.5, labels=[0, 1])
+
     best_v1_name, best_v1_cv, best_v1_model, best_v1_metrics = None, -1.0, None, None
 
     for name, mdl in baselines.items():
@@ -112,8 +116,7 @@ def train_and_evaluate(seg_res: dict | None = None) -> dict:
         test_prob = mdl.predict_proba(X_test)[:, 1]
         test_pred = (test_prob >= 0.5).astype(int)
         m = _eval_metrics(y_test, test_pred, test_prob)
-        if name == "LogisticRegression":
-            lr_cm = confusion_matrix(y_test, test_pred)
+        record_matrix(name, test_prob)
         cv_mean = float(cv_scores.mean())
         cv_std = float(cv_scores.std())
         gap = train_auc - cv_mean
@@ -173,6 +176,8 @@ def train_and_evaluate(seg_res: dict | None = None) -> dict:
     xgb_tuned_prob = xgb_tuned.predict_proba(X_test)[:, 1]
     xgb_tuned_m = _eval_metrics(y_test, (xgb_tuned_prob >= 0.5).astype(int), xgb_tuned_prob)
 
+    record_matrix("RandomForest (tuned)", rf_tuned_prob)
+    record_matrix("XGBoost (tuned)", xgb_tuned_prob)
     if gs_rf.best_score_ >= rs_xgb.best_score_:
         champ_name = "RandomForest (Tuned)"
         champ_model = rf_tuned
@@ -295,7 +300,7 @@ def train_and_evaluate(seg_res: dict | None = None) -> dict:
 {_df_to_md(seg_res["profile_df"])}
 """
 
-    lr_cm_df = pd.DataFrame(lr_cm, index=["Actual 0", "Actual 1"], columns=["Pred 0", "Pred 1"]).reset_index().rename(columns={"index": "actual"})
+    lr_cm_df = pd.DataFrame(matrices["LogisticRegression"], index=["Actual 0", "Actual 1"], columns=["Pred 0", "Pred 1"]).reset_index().rename(columns={"index": "actual"})
     split_df = pd.DataFrame([
         {"split": "Train (80%)", "total": len(y_train), "class_0": int((y_train == 0).sum()), "class_1": int((y_train == 1).sum()), "refund_rate_pct": round(float(y_train.mean() * 100), 3)},
         {"split": "Test (20%)", "total": len(y_test), "class_0": int((y_test == 0).sum()), "class_1": int((y_test == 1).sum()), "refund_rate_pct": round(float(y_test.mean() * 100), 3)},
@@ -324,6 +329,10 @@ def train_and_evaluate(seg_res: dict | None = None) -> dict:
         },
     ])
 
+    matrix_table = pd.DataFrame(
+        [[name, *matrix.ravel()] for name, matrix in matrices.items()],
+        columns=["Model", "TN", "FP", "FN", "TP"],
+    )
     report_md = f"""# Modelling Report (Part B)
 
 {seg_section}
@@ -346,6 +355,12 @@ def train_and_evaluate(seg_res: dict | None = None) -> dict:
 {_df_to_md(tune_df)}
 
 - **Champion selected by CV `roc_auc`:** **{champ_name}** (chosen strictly from 5-fold CV score, not test metrics).
+
+### Test confusion matrices at threshold 0.5
+
+Each row shows the four counts for 800 test orders. A positive prediction means a refund request.
+
+{_df_to_md(matrix_table)}
 
 ## 6. Decision Threshold & Cost Analysis (Test Set)
 *Limitation: This threshold-cost selection is performed on the test set as specified; in production a separate validation fold should be used.*

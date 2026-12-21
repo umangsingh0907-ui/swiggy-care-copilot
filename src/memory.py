@@ -80,7 +80,11 @@ class Memory:
         pool = self.vector_memory[:-1] if exclude_last else self.vector_memory
         if not pool:
             return []
-        q_vec = get_embedder().encode([query], show_progress_bar=False)[0]
+        # The current turn is already embedded. Exclude it from candidates.
+        if exclude_last and self.vector_memory[-1]["text"] == query:
+            q_vec = self.vector_memory[-1]["vector"]
+        else:
+            q_vec = get_embedder().encode([query], show_progress_bar=False)[0]
         scored = []
         for entry in pool:
             score = cosine_sim(q_vec, entry["vector"])

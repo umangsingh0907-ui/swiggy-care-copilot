@@ -296,7 +296,13 @@ def run_part_d() -> dict:
 {_df_to_md(pd.DataFrame(hallucination_rows))}
 
 ## 5. RAG vs Fine-Tuning
-Retrieval suits a care policy handbook far better than fine-tuning because operational thresholds—such as the 30-minute/60-minute delay compensation or 2,000 INR Cash on Delivery cap—change frequently. With RAG, updating `policies.md` and re-embedding the 12 chunks takes seconds with zero retraining and guarantees exact policy citations. Conversely, structured refund-risk prediction (Part B) or noisy ticket routing (Part C) is better handled by a trained ML/classification model because those tasks require learning statistical patterns across thousands of historical orders and noisy customer phrasing rather than looking up static rules.
+- The handbook changes whenever care managers revise a rule.
+- If the 30-minute compensation threshold changes, edit P01 and rebuild the policy store.
+- Restart the service to load the updated embeddings and test the new boundary.
+- Update the compensation tool separately because it calculates credits in code.
+- A retrieved passage gives reviewers a policy ID to check against the handbook.
+- Retrieval can still select the wrong section, so track hit rates and inspect missed queries.
+- Training a classifier makes sense for ticket routing because historical labels show how customers describe the same issue in different ways.
 """
     with open(os.path.join("docs", "rag_report.md"), "w", encoding="utf-8") as f:
         f.write(report_md)

@@ -1,4 +1,5 @@
 """Part E Tasks 2-7: Care agent with Perceive-Reason-Act-Observe loop, memory, and evaluation."""
+import json
 import os
 import re
 import pandas as pd
@@ -8,7 +9,11 @@ from src.memory import Memory
 from src.llm import build_prompt, mock_llm, MIN_SCORE
 
 WELL_FORMED_ORD = re.compile(r"\b(ORD\d{6})\b")
-ANY_ORD_TOKEN = re.compile(r"\b(ORD\d+)\b", flags=re.IGNORECASE)
+ANY_ORD_TOKEN = re.compile(r"\b(ORD(?:[A-Z]{6}|(?=[A-Z0-9_-]*[0-9])[A-Z0-9_-]+))\b", re.I)
+POLICY_TOPIC = re.compile(
+    r"\b(refunds?|cancell?ation|cancel|promo|coupons?|membership|gold|missing|wrong|"
+    r"quality|payment|cash|upi|wallet|account|mobile|escalat\w*)\b", re.I
+)
 
 
 def _is_greeting_only(msg: str) -> bool:
@@ -56,9 +61,10 @@ def run_agent(message: str, session: Memory | None = None) -> dict:
         }
 
     # Perceive
-    any_ord_match = ANY_ORD_TOKEN.search(raw)
+    any_ord_match = next((m for m in ANY_ORD_TOKEN.finditer(raw)
+                          if not WELL_FORMED_ORD.fullmatch(m.group())), None)
     valid_ord_match = WELL_FORMED_ORD.search(raw)
-    if any_ord_match and not valid_ord_match:
+    if any_ord_match:
         bad_id = any_ord_match.group(1)
         trace.append({
             "thought": f"Detected malformed order ID '{bad_id}'; refuse politely without calling any tool.",
@@ -73,21 +79,33 @@ def run_agent(message: str, session: Memory | None = None) -> dict:
         }
 
     category, conf = classify_ticket(raw)
-    turn_num = session.add_user_turn(raw)
-    hist_view = session.history_for_prompt()
+    session.add_user_turn(raw)
+    recalled = session.recall(raw, k=2, exclude_last=True)
+    # Keep memory in History so stale facts cannot replace policy evidence.
+    history = "\n".join([
+        "Key facts: " + json.dumps(session.key_facts, ensure_ascii=False),
+        "Recent conversation:",
+        *(f"{t['role']}: {t['text']}" for t in session.history_for_prompt()),
+        "Recalled turns:",
+        *(f"Turn {t['turn']}: {t['text']}" for t in recalled),
+    ])
 
-    # Reason & Act
-    if _is_greeting_only(raw):
+    # Order-based path (explicit valid ID or remembered ID for lateness/compensation)
+    target_oid = valid_ord_match.group(1) if valid_ord_match else (
+        session.get_fact("last_order_id") if _needs_delay_comp(raw, category) else None
+    )
+    if not target_oid and _is_greeting_only(raw):
         name = session.get_fact("name", "there")
         city = session.get_fact("city")
         city_note = f" from {city}" if city else ""
         thought = "User introduced themselves without an order or policy query; store key facts and greet politely."
-        ans = f"Hello {name}{city_note}! How can I help with your order or care policy question today? [MEMORY]"
+        greeting = f"Hello {name}{city_note}! How can I help with your order or care policy question today?"
+        ans = mock_llm(build_prompt(raw, [{"chunk_id": "MEMORY", "text": greeting}], history=history))
         trace.append({"thought": thought, "action": "none", "action_input": {}, "observation": session.key_facts.copy()})
         session.add_ai_turn(ans)
         return {"answer": ans, "trace": trace, "session": session}
 
-    if _is_key_fact_recall(raw):
+    if not target_oid and _is_key_fact_recall(raw):
         name = session.get_fact("name", "unknown")
         last_ord = session.get_fact("last_order_id", "none")
         city = session.get_fact("city", "unknown")
@@ -98,13 +116,12 @@ def run_agent(message: str, session: Memory | None = None) -> dict:
             "action_input": {"keys": ["name", "city", "last_order_id"]},
             "observation": fact_text,
         })
-        prompt = build_prompt(raw, [{"chunk_id": "MEMORY", "text": fact_text}], history=hist_view)
+        prompt = build_prompt(raw, [{"chunk_id": "MEMORY", "text": fact_text}], history=history)
         ans = mock_llm(prompt)
         session.add_ai_turn(ans)
         return {"answer": ans, "trace": trace, "session": session}
 
-    if _is_vector_recall(raw):
-        recalled = session.recall(raw, k=2, exclude_last=True)
+    if not target_oid and _is_vector_recall(raw):
         if recalled:
             top = recalled[0]
             mem_text = (
@@ -118,16 +135,12 @@ def run_agent(message: str, session: Memory | None = None) -> dict:
             "action_input": {"query": raw, "k": 2},
             "observation": recalled,
         })
-        prompt = build_prompt(raw, [{"chunk_id": "MEMORY", "text": mem_text}], history=hist_view)
+        prompt = build_prompt(raw, [{"chunk_id": "MEMORY", "text": mem_text}], history=history)
         ans = mock_llm(prompt)
         session.add_ai_turn(ans)
         return {"answer": ans, "trace": trace, "session": session}
 
-    # Order-based path (explicit valid ID or remembered ID for lateness/compensation)
-    target_oid = valid_ord_match.group(1) if valid_ord_match else (
-        session.get_fact("last_order_id") if _needs_delay_comp(raw, category) else None
-    )
-
+    chunks = []
     if target_oid:
         details = get_order_details(target_oid)
         trace.append({
@@ -141,7 +154,6 @@ def run_agent(message: str, session: Memory | None = None) -> dict:
             session.add_ai_turn(ans)
             return {"answer": ans, "trace": trace, "session": session}
 
-        chunks = []
         comp = check_delay_compensation(target_oid)
         trace.append({
             "thought": "Check P01 compensation for the confirmed order.",
@@ -164,24 +176,18 @@ def run_agent(message: str, session: Memory | None = None) -> dict:
         )
         chunks.append({"chunk_id": "P01", "text": summary})
 
-        prompt = build_prompt(raw, chunks, history=hist_view)
-        ans = mock_llm(prompt)
-        session.add_ai_turn(ans)
-        return {"answer": ans, "trace": trace, "session": session}
-
-    # Policy / general care path
-    pol = search_policy(raw)
-    results = pol["results"]
-    trace.append({
-        "thought": f"No order ID found (classified as {category}, conf={conf:.2f}); search care policy handbook.",
-        "action": "search_policy",
-        "action_input": {"query": raw},
-        "observation": [{"chunk_id": r["chunk_id"], "score": round(r["score"], 4)} for r in results],
-    })
-    if not results or results[0]["score"] < MIN_SCORE:
-        prompt = build_prompt(raw, [], history=hist_view)
-    else:
-        prompt = build_prompt(raw, results, history=hist_view)
+    # Keep order observations available, but lead with the requested policy.
+    if not target_oid or POLICY_TOPIC.search(raw):
+        query = WELL_FORMED_ORD.sub("", raw).strip()
+        results = search_policy(query)["results"]
+        trace.append({
+            "thought": f"Retrieve policy evidence for the customer question ({category}, {conf:.2f}).",
+            "action": "search_policy",
+            "action_input": {"query": query},
+            "observation": [{"chunk_id": r["chunk_id"], "score": round(r["score"], 4)} for r in results],
+        })
+        chunks = results + chunks if results and results[0]["score"] >= MIN_SCORE else []
+    prompt = build_prompt(raw, chunks, history=history)
     ans = mock_llm(prompt)
     session.add_ai_turn(ans)
     return {"answer": ans, "trace": trace, "session": session}
@@ -299,10 +305,13 @@ def run_part_e() -> dict:
 | Condition | Action / Tools Called |
 | --- | --- |
 | Empty/whitespace or malformed order ID | No tool called; polite refusal |
-| Key-fact recall (`"remind me"`, `"my name"`) | Read `Memory.key_facts` via `.get()`; `[MEMORY]` first |
-| Earlier-turn recall (`"earlier"`, `"what did i ask"`) | Call `Memory.recall(query, k=2)`; `[MEMORY]` first |
-| Valid `ORDxxxxxx` (or remembered ID on lateness/comp query) | `get_order_details` -> stop if not found; else `check_delay_compensation` + `predict_refund_risk` |
+| Valid order ID or remembered ID on a delay or compensation query | Look up the order first. Stop on an error. Otherwise check compensation and refund risk. For a separate policy topic, search without the ID and put the retrieved evidence first. |
+| Introduction only | Store the name and city and greet the customer. |
+| Personal facts or order recall | Read key facts and put the answer in the first `[MEMORY]` chunk. |
+| Earlier question | Put the closest earlier turn in the first `[MEMORY]` chunk. |
 | Policy / general care query (no order ID) | `search_policy(query)` -> `mock_llm` with `MIN_SCORE` check |
+
+Each prompt includes key facts, the latest 150 words of complete turns that fit, and up to two similar earlier user turns. The current message cannot recall itself. The transcript identifies the turn quoted in a recall answer.
 
 ## 2. Validation & Refusal Cases
 {_df_to_md(pd.DataFrame(val_rows))}
@@ -316,7 +325,13 @@ def run_part_e() -> dict:
 {_df_to_md(pd.DataFrame(scen_rows))}
 
 ## 5. Single Agent vs Multi-Agent Design
-A single Perceive-Reason-Act-Observe agent is ideal here because the care workflow has only four deterministic tools, fast local latency, and shared session memory without conflicting sub-goals. Splitting into multiple agents would add unnecessary orchestration overhead for straightforward lookups. I would split into multiple agents only when domain complexity, latency, or compliance isolation grows—for example: (1) a **Triage & Order Agent** handling ticket classification, order lookup, and refund-risk scoring; (2) a **Policy RAG Agent** dedicated to handbook retrieval and grounded citations; and (3) an **Escalation/Supervisor Agent** receiving structured order IDs, risk flags, and policy citations to approve high-value credits.
+- One agent handles all four tools and keeps a single conversation history.
+- The same lookup validates the order before any compensation or risk check.
+- A single trace lets a reviewer follow each decision without reconciling separate sessions.
+- I would split the work if refund approvals needed separate permissions or policy searches slowed order lookups.
+- A triage agent would validate the order and send the category and relevant order facts to a policy agent.
+- The policy agent would return the matching policy ID and supporting text.
+- A supervisor would receive the order ID, proposed credit, risk flag and citation for human review.
 """
     with open(os.path.join("docs", "agent_report.md"), "w", encoding="utf-8") as f:
         f.write(report_md)
