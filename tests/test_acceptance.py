@@ -74,5 +74,63 @@ def test_part_f_api():
     r = client.get("/health")
     assert r.status_code == 200
     assert r.json()["status"] == "ok"
+    assert client.post("/predict-risk", json={}).status_code == 422
     assert client.post("/triage", json={"ticket_text": ""}).status_code == 422
-    assert client.post("/ask", json={"message": ""}).status_code == 422
+    assert client.post("/ask", json={"message": "", "session_id": "test"}).status_code == 422
+
+
+def test_agent_prompt_memory_and_order_priority(monkeypatch):
+    from src import agent
+
+    prompts = []
+    original = agent.mock_llm
+
+    def capture(prompt):
+        prompts.append(prompt)
+        return original(prompt)
+
+    monkeypatch.setattr(agent, "mock_llm", capture)
+    session = Memory()
+    out = run_agent("My name is Aarav from Pune. ORD000266 was late.", session)
+    assert [t["action"] for t in out["trace"]][:2] == [
+        "get_order_details", "check_delay_compensation"
+    ]
+    assert "INR 100" in out["answer"]
+    # Force the introduction out of the bounded conversation view.
+    session.add_ai_turn("filler " * 150)
+    out = run_agent("How long does a card refund take?", session)
+    assert out["answer"].endswith("[P02]")
+    history = prompts[-1].split("History:", 1)[1].split("Query:", 1)[0]
+    assert '"name": "Aarav"' in history and '"last_order_id": "ORD000266"' in history
+    assert "filler" not in history
+    assert "Turn 1: My name is Aarav" in history and "Turn 2:" not in history
+    assert session.buffer_stats()["view_tokens"] <= 150
+    assert run_agent("What is the capital of Australia?", session)["answer"] == (
+        "No policy found for this question."
+    )
+
+
+def test_agent_validation_and_memory():
+    for text in ("   ", "Where is ORD12A345?"):
+        out = run_agent(text, Memory())
+        assert all(t["action"] == "none" for t in out["trace"])
+    session = Memory()
+    run_agent("Hi, I am Aarav from Pune.", session)
+    run_agent("My order ORD000266 was very late.", session)
+    answer = run_agent("Will I get any compensation for it?", session)["answer"]
+    assert "104 minutes" in answer and "INR 100" in answer
+    answer = run_agent("Remind me which order I complained about and what is my name?", session)["answer"]
+    assert "Aarav" in answer and "ORD000266" in answer
+
+
+def test_order_with_policy_question():
+    out = run_agent("How long does a card refund take for ORD000266?", Memory())
+    actions = [t["action"] for t in out["trace"]]
+    assert actions == ["get_order_details", "check_delay_compensation", "predict_refund_risk", "search_policy"]
+    assert "5 to 7 business days" in out["answer"] and out["answer"].endswith("[P02]")
+    for message in ("Where is ORDABCDEF?", "ORD000266 and ORDABCDEF"):
+        result = run_agent(message, Memory())
+        assert "invalid" in result["answer"]
+        assert all(t["action"] == "none" for t in result["trace"])
+    missing = run_agent("Refund timeline for ORD999999?", Memory())
+    assert [t["action"] for t in missing["trace"]] == ["get_order_details"]
