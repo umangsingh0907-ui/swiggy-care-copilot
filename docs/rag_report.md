@@ -14,7 +14,7 @@ A missing or incorrect item must be repor...d item or arrange a replacement deli
 
 ## 2. Embeddings & Cosine Similarity Verification
 - **Embedding model:** `all-MiniLM-L6-v2` (384 dimensions verified).
-- **Manual `cosine_sim` vs `sklearn.metrics.pairwise.cosine_similarity`:** Largest absolute difference across verified pairs = `1.19e-07` (well within `1e-6`).
+- **Manual `cosine_sim` vs `sklearn.metrics.pairwise.cosine_similarity`:** Largest absolute difference across verified pairs = `5.96e-08` (well within `1e-6`).
 
 ## 3. Retrieval Evaluation (12 In-Scope Questions)
 | method | hit@1 | hit@3 |
@@ -65,4 +65,10 @@ A missing or incorrect item must be repor...d item or arrange a replacement deli
 | out_of_scope | How do I invest in mutual funds? | P02 | 0.0462 | REFUSED |
 
 ## 5. RAG vs Fine-Tuning
-Retrieval suits a care policy handbook far better than fine-tuning because operational thresholds—such as the 30-minute/60-minute delay compensation or 2,000 INR Cash on Delivery cap—change frequently. With RAG, updating `policies.md` and re-embedding the 12 chunks takes seconds with zero retraining and guarantees exact policy citations. Conversely, structured refund-risk prediction (Part B) or noisy ticket routing (Part C) is better handled by a trained ML/classification model because those tasks require learning statistical patterns across thousands of historical orders and noisy customer phrasing rather than looking up static rules.
+- The handbook changes whenever care managers revise a rule.
+- If the 30-minute compensation threshold changes, edit P01 and rebuild the policy store.
+- Restart the service to load the updated embeddings and test the new boundary.
+- Update the compensation tool separately because it calculates credits in code.
+- A retrieved passage gives reviewers a policy ID to check against the handbook.
+- Retrieval can still select the wrong section, so track hit rates and inspect missed queries.
+- Training a classifier makes sense for ticket routing because historical labels show how customers describe the same issue in different ways.

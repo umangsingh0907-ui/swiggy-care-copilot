@@ -53,6 +53,18 @@
 
 - **Champion selected by CV `roc_auc`:** **XGBoost (Tuned)** (chosen strictly from 5-fold CV score, not test metrics).
 
+### Test confusion matrices at threshold 0.5
+
+Each row shows the four counts for 800 test orders. A positive prediction means a refund request.
+
+| Model | TN | FP | FN | TP |
+| --- | --- | --- | --- | --- |
+| LogisticRegression | 713 | 2 | 67 | 18 |
+| RandomForest | 714 | 1 | 69 | 16 |
+| XGBoost | 707 | 8 | 68 | 17 |
+| RandomForest (tuned) | 715 | 0 | 70 | 15 |
+| XGBoost (tuned) | 714 | 1 | 67 | 18 |
+
 ## 6. Decision Threshold & Cost Analysis (Test Set)
 *Limitation: This threshold-cost selection is performed on the test set as specified; in production a separate validation fold should be used.*
 | threshold | TN | FP | FN | TP | precision | recall | f1 | total_cost_inr |

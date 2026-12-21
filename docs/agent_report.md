@@ -4,10 +4,13 @@
 | Condition | Action / Tools Called |
 | --- | --- |
 | Empty/whitespace or malformed order ID | No tool called; polite refusal |
-| Key-fact recall (`"remind me"`, `"my name"`) | Read `Memory.key_facts` via `.get()`; `[MEMORY]` first |
-| Earlier-turn recall (`"earlier"`, `"what did i ask"`) | Call `Memory.recall(query, k=2)`; `[MEMORY]` first |
-| Valid `ORDxxxxxx` (or remembered ID on lateness/comp query) | `get_order_details` -> stop if not found; else `check_delay_compensation` + `predict_refund_risk` |
+| Valid order ID or remembered ID on a delay or compensation query | Look up the order first. Stop on an error. Otherwise check compensation and refund risk. For a separate policy topic, search without the ID and put the retrieved evidence first. |
+| Introduction only | Store the name and city and greet the customer. |
+| Personal facts or order recall | Read key facts and put the answer in the first `[MEMORY]` chunk. |
+| Earlier question | Put the closest earlier turn in the first `[MEMORY]` chunk. |
 | Policy / general care query (no order ID) | `search_policy(query)` -> `mock_llm` with `MIN_SCORE` check |
+
+Each prompt includes key facts, the latest 150 words of complete turns that fit, and up to two similar earlier user turns. The current message cannot recall itself. The transcript identifies the turn quoted in a recall answer.
 
 ## 2. Validation & Refusal Cases
 | case | message | tools_called | answer |
@@ -47,4 +50,10 @@
 | True | 8 | How long does a card refund take? | search_policy | - | no order ID, search_policy used, policy P02 cited | Approved refunds go back to the original payment method. Wallet refunds are instant, UPI refunds take 2 to 3 business days, and card refunds take 5 to 7 business days. Refund timelines start when the refund is approved, not when the order was placed. [P02] |
 
 ## 5. Single Agent vs Multi-Agent Design
-A single Perceive-Reason-Act-Observe agent is ideal here because the care workflow has only four deterministic tools, fast local latency, and shared session memory without conflicting sub-goals. Splitting into multiple agents would add unnecessary orchestration overhead for straightforward lookups. I would split into multiple agents only when domain complexity, latency, or compliance isolation grows—for example: (1) a **Triage & Order Agent** handling ticket classification, order lookup, and refund-risk scoring; (2) a **Policy RAG Agent** dedicated to handbook retrieval and grounded citations; and (3) an **Escalation/Supervisor Agent** receiving structured order IDs, risk flags, and policy citations to approve high-value credits.
+- One agent handles all four tools and keeps a single conversation history.
+- The same lookup validates the order before any compensation or risk check.
+- A single trace lets a reviewer follow each decision without reconciling separate sessions.
+- I would split the work if refund approvals needed separate permissions or policy searches slowed order lookups.
+- A triage agent would validate the order and send the category and relevant order facts to a policy agent.
+- The policy agent would return the matching policy ID and supporting text.
+- A supervisor would receive the order ID, proposed credit, risk flag and citation for human review.
