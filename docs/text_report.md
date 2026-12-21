@@ -108,8 +108,10 @@
 | payment_failure | 0.9677 | 0.9836 |
 | refund_status | 0.9474 | 0.9667 |
 | wrong_or_missing_item | 0.9508 | 1.0000 |
+| Macro-F1 | 0.9500 | 0.9779 |
 
-- **Chosen routing classifier (`classify_ticket`):** `TF-IDF + Logistic Regression` (`models/ticket_tfidf_v1.pkl`) because it achieves strong macro-F1 (`0.9500`), runs in sub-millisecond latency without loading a transformer at API inference, and provides calibrated probabilities.
+- **Routing choice.** We chose TF-IDF with logistic regression for `classify_ticket` in Parts E and F. Its test macro-F1 was 0.9500 compared with 0.9779 for MiniLM + MLP. We accepted the lower score because the classifier can route a ticket without computing a sentence embedding.
+- **Test-set selection limitation.** We used the 180-ticket test set to compare classifiers and choose the routing model. Reusing those results for selection can make the reported performance optimistic. For an independent estimate, select the classifier on validation data and evaluate it once on a fresh test set.
 
 ### Error Analysis (Distinct Misclassified Test Tickets)
 | classifier | ticket_text | true_category | predicted_category | likely_cause |
