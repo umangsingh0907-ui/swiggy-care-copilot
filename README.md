@@ -8,21 +8,23 @@ Swiggy Care Copilot is an end-to-end Python system that predicts order refund ri
 python -m venv .venv
 # Windows: .venv\Scripts\activate
 # macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 ## How to reproduce
-Run these commands in order from the repository root:
+Use Python 3.10 or 3.11 and activate the virtual environment. Run the commands below from the repository root so Python can import the `src` package. The first MiniLM run needs internet access to cache the model.
+
+To test the committed models directly, skip to `python -m pytest -q`. Running the full sequence rebuilds the data, models and generated reports.
 ```bash
-python src/generate_data.py
-python src/data.py
-python src/features.py
-python src/train.py
-python src/text.py
-python src/rag.py
-python src/agent.py
-pytest -q
-uvicorn app:app --host 127.0.0.1 --port 8000
+python -m src.generate_data
+python -m src.data
+python -m src.features
+python -m src.train
+python -m src.text
+python -m src.rag
+python -m src.agent
+python -m pytest -q
+python -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
 ## Repository layout
@@ -87,6 +89,10 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 | Part D Section Chunker (Semantic) | Hit@1 / Hit@3 | 10/12 / 11/12 |
 | Part D Fixed-Size 200-char | Hit@1 / Hit@3 | 10/12 / 11/12 |
 | Part D Keyword Baseline | Hit@1 / Hit@3 | 5/12 / 8/12 |
+
+### Reproduction check
+
+The summary above describes the committed models. The saved v2 model scored 0.7728 ROC AUC when evaluated again on the original test split. A separate Linux run with Python 3.12 and the pinned dependencies selected the same XGBoost parameters and threshold (0.2), with test ROC AUC 0.7781 and cost INR 6,525. Keep each regenerated report with its corresponding model. If you retrain, refresh the summary and API examples before publishing.
 
 ## Model card
 - **Intended use:** Proactive flagging of food-delivery orders likely to result in a refund request, automated ticket queue routing, and policy-grounded care assistance.
