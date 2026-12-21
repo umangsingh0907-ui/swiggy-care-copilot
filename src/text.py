@@ -241,6 +241,8 @@ def run_part_c() -> dict:
     m2_df = pd.DataFrame({"category": classes, "precision": p2.round(4), "recall": r2.round(4), "f1": f1_2.round(4)})
     cmp_df = pd.DataFrame({"category": classes, "tfidf_lr_f1": f1_1.round(4), "minilm_mlp_f1": f1_2.round(4)})
 
+    cmp_df.loc[len(cmp_df)] = ["Macro-F1", macro_f1_1, macro_f1_2]
+
     cm1_df = pd.DataFrame(cm1, index=classes, columns=classes).reset_index().rename(columns={"index": "true \\ pred"})
     cm2_df = pd.DataFrame(cm2, index=classes, columns=classes).reset_index().rename(columns={"index": "true \\ pred"})
 
@@ -294,7 +296,8 @@ def run_part_c() -> dict:
 ## 6. Comparison, Error Analysis & Routing Choice
 {_df_to_md(cmp_df)}
 
-- **Chosen routing classifier (`classify_ticket`):** `TF-IDF + Logistic Regression` (`models/ticket_tfidf_v1.pkl`) because it achieves strong macro-F1 (`{macro_f1_1:.4f}`), runs in sub-millisecond latency without loading a transformer at API inference, and provides calibrated probabilities.
+- **Routing choice.** We chose TF-IDF with logistic regression for `classify_ticket` in Parts E and F. Its test macro-F1 was {macro_f1_1:.4f} compared with {macro_f1_2:.4f} for MiniLM + MLP. We accepted the lower score because the classifier can route a ticket without computing a sentence embedding.
+- **Test-set selection limitation.** We used the 180-ticket test set to compare classifiers and choose the routing model. Reusing those results for selection can make the reported performance optimistic. For an independent estimate, select the classifier on validation data and evaluate it once on a fresh test set.
 
 ### Error Analysis (Distinct Misclassified Test Tickets)
 {_df_to_md(pd.DataFrame(errors[:6]))}
